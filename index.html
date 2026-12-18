@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GVT-EA9---Torustextur---Fabian-Meintzer</title>
+
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+
+<script src="ext/gl-matrix.js"></script>
+<script src="js/vertexDataTorus.js"></script>
+<script src="js/app.js"></script>
+
+<script type="x-shader/x-vertex" id="vertexshader">
+  attribute vec3 aPosition;
+  attribute vec3 aNormal;
+  attribute vec2 aTextureCoord;
+
+  uniform mat4 uPMatrix;
+  uniform mat4 uMVMatrix;
+  uniform mat3 uNMatrix;
+
+  varying vec3 vNormal;
+  varying vec4 vPosition;
+  varying vec2 vTextureCoord;
+
+  void main() {
+    vec4 tPosition = uMVMatrix * vec4(aPosition, 1.0);
+    gl_Position = uPMatrix * tPosition;
+
+    vPosition = tPosition;
+    vNormal = normalize(uNMatrix * aNormal);
+    vTextureCoord = aTextureCoord;
+  }
+</script>
+
+<script type="x-shader/x-fragment" id="fragmentshader">
+  precision mediump float;
+
+  uniform sampler2D uTexture;
+  uniform bool uProzedural;
+
+  varying vec3 vNormal;
+  varying vec4 vPosition;
+  varying vec2 vTextureCoord;
+
+  // Material.
+  struct PhongMaterial {
+    vec3 ka;
+    vec3 kd;
+    vec3 ks;
+    float ke;
+  };
+  uniform PhongMaterial material;
+
+  // Ambient light.
+  uniform vec3 ambientLight;
+
+  // Pointlights.
+  const int MAX_LIGHT_SOURCES = 8;
+  struct LightSource {
+    bool isOn;
+    vec3 position;
+    vec3 color;
+  };
+  uniform LightSource light[MAX_LIGHT_SOURCES];
+
+  vec3 phong(vec3 p, vec3 n, vec3 v, LightSource l) {
+    vec3 L = l.color;
+
+    vec3 s = normalize(l.position - p);
+    vec3 r = reflect(-s, n);
+
+    float sn = max(dot(s, n), 0.0);
+    float rv = max(dot(r, v), 0.0);
+
+    vec3 diffuse = material.kd * L * sn;
+    vec3 specular = material.ks * L * pow(rv, material.ke);
+
+    return diffuse + specular;
+  }
+
+  vec3 phong(vec3 p, vec3 n, vec3 v) {
+    vec3 result = material.ka * ambientLight;
+
+    for (int j = 0; j < MAX_LIGHT_SOURCES; j++) {
+      if (light[j].isOn) {
+        result += phong(p, n, v, light[j]);
+      }
+    }
+    return result;
+  }
+
+  // Rettungsring: rot-weiße Segmente um den Ring, am Außenrand ein gedrehtes Seil
+  vec4 rettungsring(vec2 st) {
+    float segment = mod(floor(st.s * 4.), 2.);
+    vec3 color = mix(vec3(0.85, 0.1, 0.1), vec3(1.0), segment);
+
+    float rand = min(st.t, 1. - st.t);
+    if (rand < 0.04) {
+      float dreh = mod(floor(st.s * 60. + st.t * 40.), 2.);
+      color = mix(vec3(0.8, 0.68, 0.45), vec3(0.62, 0.5, 0.32), dreh);
+    }
+    return vec4(color, 1.0);
+  }
+
+  void main() {
+    vec3 v = normalize(-vPosition.xyz);
+    vec3 n = normalize(vNormal);
+
+    vec4 tColor;
+    if (uProzedural) {
+      tColor = rettungsring(vTextureCoord);
+    } else {
+      tColor = texture2D(uTexture, vTextureCoord);
+    }
+
+    vec4 lighting = vec4(phong(vPosition.xyz, n, v), 1.0);
+    gl_FragColor = tColor * lighting;
+  }
+</script>
+</head>
+<body onload="app.start()">
+
+<h1>Graphical Visualisation Technologies - EA9: <br> Torustextur</h1>
+
+<div class="bereich">
+  <div class="flex">
+
+    <div class="szene">
+      <canvas id="canvas" width="600" height="600"></canvas>
+
+      <div id="webgl-error" class="notice" hidden></div>
+
+      <div class="gruppe" style="margin-top:12px; white-space:nowrap;">
+        <span class="label">Textur:</span>
+        <button id="btnBild" class="knopf" onclick="app.setProzedural(false)">Donut (Bildtextur)</button>
+        <button id="btnProzedural" class="knopf" onclick="app.setProzedural(true)">Rettungsring (prozedural)</button>
+      </div>
+
+      <div class="gruppe" style="white-space:nowrap;">
+        <span class="label">Kamera:</span>
+        <button class="knopf" onclick="app.drehen(-1)">&#8592; drehen</button>
+        <button class="knopf" onclick="app.drehen(1)">drehen &#8594;</button>
+        <button class="knopf" onclick="app.hoehe(1)">Höhe +</button>
+        <button class="knopf" onclick="app.hoehe(-1)">Höhe -</button>
+        <button class="knopf" onclick="app.resetView()">zurücksetzen</button>
+      </div>
+
+      <table class="tasten">
+        <tr><td><b>&#8592;</b> / <b>&#8594;</b> oder <b>A</b> / <b>D</b></td><td>Kamera um den Torus drehen</td></tr>
+        <tr><td><b>&#8593;</b> / <b>&#8595;</b> oder <b>W</b> / <b>S</b></td><td>Kamera höher / tiefer</td></tr>
+        <tr><td><b>T</b></td><td>zwischen Bildtextur und prozeduraler Textur wechseln</td></tr>
+        <tr><td><b>R</b></td><td>Kamera zurücksetzen</td></tr>
+      </table>
+    </div>
+
+    <div id="info">
+      <h3>Donut als Bildtextur</h3>
+
+      <p>Ein Torus sieht aus wie ein Donut, also bekommt er auch eine Donut-Textur. Dafür habe ich
+      in <b>vertexDataTorus.js</b> Texturkoordinaten ergänzt: s läuft zweimal um den Ring, t einmal
+      um das Rohr. Im Fragment-Shader wird das Bild mit <b>texture2D</b> abgetastet und mit der
+      Phong-Beleuchtung multipliziert.</p>
+
+      <p class="formel">s = v / &pi;<br>
+      t = u / (2 &middot; &pi;)</p>
+
+      <p>Das Texturbild habe ich lokal mit <b>ComfyUI</b> und dem Modell FLUX.1 Kontext dev generiert.
+      Danach habe ich die Ränder abgeschnitten und das Bild so verschoben, dass die Glasur oben auf dem
+      Donut liegt und die alte Bildkante unten im Teig verschwindet. Um den Ring wird die Textur gespiegelt
+      wiederholt (<b>MIRRORED_REPEAT</b>), dadurch gibt es dort keine sichtbare Naht.</p>
+
+      <p class="klein">Prompt: "Flat seamless food texture that fills the entire square frame edge to edge,
+      viewed straight on, no background, no plate, no object outline, no corners. A wide horizontal band of
+      glossy pink strawberry icing runs across the middle of the image, covered with lots of tiny colorful
+      rainbow sprinkles. Above and below the band is golden-brown fried donut dough with a fine bready texture.
+      At both edges of the band the icing runs outward over the dough in soft wavy drips. Even soft lighting,
+      no shadows, realistic food photography, highly detailed."</p>
+
+      <h3>Rettungsring als prozedurale Textur</h3>
+
+      <p>Als Erweiterung wird aus dem Donut ein Rettungsring. Die rot-weißen Segmente und das Seil
+      am Außenrand berechne ich direkt im Fragment-Shader aus den Texturkoordinaten, dafür wird
+      kein Bild gebraucht. Über die Knöpfe oder <b>T</b> kann man jederzeit zurückwechseln.</p>
+
+      <p class="formel">segment = mod(floor(s &middot; 4), 2)</p>
+    </div>
+
+  </div>
+</div>
+
+<footer>
+    <p>Erstellt von Fabian Meintzer in Brandenburg an der Havel</p>
+</footer>
+
+</body>
+</html>
